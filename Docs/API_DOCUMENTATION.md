@@ -10,10 +10,10 @@ All JSON endpoints set `Content-Type: application/json`.
 
 At startup, `storage.SeedSampleCards` populates the in-memory store with:
 
-| Card Number | Card Holder | PIN | Initial Balance | Status |
-|---|---|---|---|---|
-| `4123456789012345` | John Doe | `1234` | `1000` | `ACTIVE` |
-| `4987654321098765` | Jane Smith | `5678` | `500` | `BLOCKED` |
+| Card Number        | Card Holder | PIN    | Initial Balance | Status    |
+| ------------------ | ----------- | ------ | --------------- | --------- |
+| `4123456789012345` | John Doe    | `1234` | `1000`          | `ACTIVE`  |
+| `4987654321098765` | Jane Smith  | `5678` | `500`           | `BLOCKED` |
 
 *(Plaintext PINs are only used during startup seeding to compute SHA-256 hashes; they are never stored or returned.)*
 
@@ -56,12 +56,12 @@ Authorizes and processes a `withdraw` or `topup` transaction atomically and logs
 - **Request Headers:** `Content-Type: application/json`
 - **Request Body:**
 
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `cardNumber` | `string` | Yes | Target card number |
-| `pin` | `string` | Yes | Card PIN (verified against SHA-256 hash) |
-| `type` | `string` | Yes | `"withdraw"` or `"topup"` |
-| `amount` | `int64` | Yes | Positive integer amount (`> 0`) |
+| Field        | Type     | Required | Description                              |
+| ------------ | -------- | -------- | ---------------------------------------- |
+| `cardNumber` | `string` | Yes      | Target card number                       |
+| `pin`        | `string` | Yes      | Card PIN (verified against SHA-256 hash) |
+| `type`       | `string` | Yes      | `"withdraw"` or `"topup"`                |
+| `amount`     | `int64`  | Yes      | Positive integer amount (`> 0`)          |
 
 ### Success Response (`200 OK`)
 
@@ -115,25 +115,25 @@ Authorizes and processes a `withdraw` or `topup` transaction atomically and logs
 
 **Assessment-mandated response codes:**
 
-| `respCode` | `status` | `message` | HTTP Status | Meaning |
-|---|---|---|---|---|
-| `00` | `SUCCESS` | *(omitted)* | `200 OK` | Transaction authorized; returns updated `balance` |
-| `05` | `FAILED` | `Invalid card` | `404 Not Found` | Card number not found |
-| `06` | `FAILED` | `Invalid PIN` | `401 Unauthorized` | Supplied PIN does not match stored hash |
-| `99` | `FAILED` | `Insufficient balance` | `422 Unprocessable Entity` | Withdrawal exceeds available balance |
+| `respCode` | `status`  | `message`              | HTTP Status                | Meaning                                         |
+| ---------- | --------- | ---------------------- | -------------------------- | ----------------------------------------------- |
+| `00`       | `SUCCESS` | *(omitted)*            | `200 OK`                   | Transaction authorized; returns updated `balance` |
+| `05`       | `FAILED`  | `Invalid card`         | `404 Not Found`            | Card number not found                           |
+| `06`       | `FAILED`  | `Invalid PIN`          | `401 Unauthorized`         | Supplied PIN does not match stored hash         |
+| `99`       | `FAILED`  | `Insufficient balance` | `422 Unprocessable Entity` | Withdrawal exceeds available balance            |
 
 **Application-level response codes:**
 
-| `respCode` | `status` | `message` | HTTP Status | Meaning |
-|---|---|---|---|---|
-| `10` | `FAILED` | `Card is blocked` | `403 Forbidden` | Card status is `BLOCKED` |
-| `11` | `FAILED` | `Invalid transaction type` | `400 Bad Request` | `type` is not `withdraw` or `topup` |
-| `12` | `FAILED` | `Amount must be greater than zero` | `400 Bad Request` | `amount <= 0` |
-| `13` | `FAILED` | `Balance overflow` | `422 Unprocessable Entity` | Top-up would overflow `int64` |
-| `14` | `FAILED` | `Invalid JSON request body` | `400 Bad Request` | Malformed JSON, trailing tokens, or `int64` decode overflow |
-| `15` | `FAILED` | `Missing required fields` | `400 Bad Request` | Empty/missing `cardNumber`, `pin`, `type`, or `amount` |
-| `16` | `FAILED` | `Method not allowed` | `405 Method Not Allowed` | HTTP method other than `POST` (`Allow: POST`) |
-| `96` | `FAILED` | `Internal server error` | `500 Internal Server Error` | Unexpected internal error |
+| `respCode` | `status` | `message`                         | HTTP Status                 | Meaning                                                    |
+| ---------- | -------- | --------------------------------- | --------------------------- | ---------------------------------------------------------- |
+| `10`       | `FAILED` | `Card is blocked`                 | `403 Forbidden`             | Card status is `BLOCKED`                                   |
+| `11`       | `FAILED` | `Invalid transaction type`        | `400 Bad Request`           | `type` is not `withdraw` or `topup`                        |
+| `12`       | `FAILED` | `Amount must be greater than zero` | `400 Bad Request`          | `amount <= 0`                                              |
+| `13`       | `FAILED` | `Balance overflow`                | `422 Unprocessable Entity`  | Top-up would overflow `int64`                              |
+| `14`       | `FAILED` | `Invalid JSON request body`       | `400 Bad Request`           | Malformed JSON, trailing tokens, or `int64` decode overflow |
+| `15`       | `FAILED` | `Missing required fields`         | `400 Bad Request`           | Empty/missing `cardNumber`, `pin`, `type`, or `amount`     |
+| `16`       | `FAILED` | `Method not allowed`              | `405 Method Not Allowed`    | HTTP method other than `POST` (`Allow: POST`)              |
+| `96`       | `FAILED` | `Internal server error`           | `500 Internal Server Error` | Unexpected internal error                                  |
 
 ### cURL Examples (PowerShell)
 
@@ -181,12 +181,12 @@ Retrieves the current balance for a card in `INR`.
 
 ### Failure Responses
 
-| Condition | HTTP Status | JSON Body |
-|---|---|---|
-| Missing card number (`/api/card/balance/`) | `400 Bad Request` | `{"status":"FAILED","respCode":"15","message":"Card number is required"}` |
-| Malformed card number (non-alphanumeric) | `400 Bad Request` | `{"status":"FAILED","respCode":"14","message":"Malformed card number"}` |
-| Nonexistent card | `404 Not Found` | `{"status":"FAILED","respCode":"05","message":"Invalid card"}` |
-| Unsupported HTTP method | `405 Method Not Allowed` | `{"status":"FAILED","respCode":"16","message":"Method not allowed"}` |
+| Condition                                | HTTP Status              | JSON Body                                                                 |
+| ---------------------------------------- | ------------------------ | ------------------------------------------------------------------------- |
+| Missing card number (`/api/card/balance/`) | `400 Bad Request`      | `{"status":"FAILED","respCode":"15","message":"Card number is required"}` |
+| Malformed card number (non-alphanumeric) | `400 Bad Request`        | `{"status":"FAILED","respCode":"14","message":"Malformed card number"}`   |
+| Nonexistent card                         | `404 Not Found`          | `{"status":"FAILED","respCode":"05","message":"Invalid card"}`            |
+| Unsupported HTTP method                  | `405 Method Not Allowed` | `{"status":"FAILED","respCode":"16","message":"Method not allowed"}`      |
 
 ### cURL Example (PowerShell)
 

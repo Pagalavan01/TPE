@@ -8,6 +8,19 @@
 
 ---
 
+## Seeded Test Cards
+
+When the server starts (`go run .`), `storage.SeedSampleCards` populates the in-memory store with the following test cards:
+
+| Card Number        | Card Holder|  PIN   | Initial Balance |  Status   |
+|--------------------|------------|--------|-----------------|-----------|
+| `4123456789012345` | John Doe   | `1234` |     `1000`      | `ACTIVE`  |
+| `4987654321098765` | Jane Smith | `5678` |     `500`       | `BLOCKED` |
+
+*(Plaintext PINs are only used during startup seeding to generate SHA-256 hashes; they are never stored or returned by the API.)*
+
+---
+
 ## Build, Static Analysis, and Go Test Suite
 
 Run all commands from the repository root (`TPE/`):
