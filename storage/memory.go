@@ -79,6 +79,31 @@ func (s *MemoryStore) UpdateCard(card models.Card) error {
 	return nil
 }
 
+// UpdateCardAtomic executes fn while holding the store's write lock so validation and
+// balance modification occur atomically. If fn returns an error, the stored card is unchanged.
+func (s *MemoryStore) UpdateCardAtomic(cardNumber string, fn func(card models.Card) (models.Card, error)) (models.Card, error) {
+	if cardNumber == "" {
+		return models.Card{}, ErrInvalidCardNumber
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	card, exists := s.cards[cardNumber]
+	if !exists {
+		return models.Card{}, ErrCardNotFound
+	}
+
+	updated, err := fn(card)
+	if err != nil {
+		return models.Card{}, err
+	}
+
+	updated.CardNumber = cardNumber
+	s.cards[cardNumber] = updated
+	return updated, nil
+}
+
 // GetAllCards returns a slice containing copies of all stored cards.
 func (s *MemoryStore) GetAllCards() []models.Card {
 	s.mu.RLock()

@@ -192,3 +192,27 @@ func TestMemoryStoreConcurrentAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryStoreUpdateCardAtomicRollback(t *testing.T) {
+	store := NewMemoryStore()
+	if err := SeedSampleCards(store); err != nil {
+		t.Fatalf("SeedSampleCards failed: %v", err)
+	}
+
+	sentinel := errors.New("abort update")
+	_, err := store.UpdateCardAtomic("4123456789012345", func(card models.Card) (models.Card, error) {
+		card.Balance = 0
+		return card, sentinel
+	})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("expected sentinel error, got %v", err)
+	}
+
+	card, err := store.GetCard("4123456789012345")
+	if err != nil {
+		t.Fatalf("GetCard failed: %v", err)
+	}
+	if card.Balance != 1000 {
+		t.Fatalf("balance = %d, want 1000 after aborted atomic update", card.Balance)
+	}
+}

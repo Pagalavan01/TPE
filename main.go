@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"transaction-processing-engine/handlers"
+	"transaction-processing-engine/services"
 	"transaction-processing-engine/storage"
 )
 
@@ -45,8 +47,12 @@ func main() {
 	}
 	log.Printf("Initialized in-memory card store with %d sample cards", len(store.GetAllCards()))
 
+	txService := services.NewTransactionService(store)
+	txHandler := handlers.NewTransactionHandler(txService)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/api/transaction", txHandler.HandleTransaction)
 
 	srv := &http.Server{
 		Addr:              ":8080",
