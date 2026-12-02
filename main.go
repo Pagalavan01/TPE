@@ -49,10 +49,15 @@ func main() {
 
 	txService := services.NewTransactionService(store)
 	txHandler := handlers.NewTransactionHandler(txService)
+	cardHandler := handlers.NewCardHandler(txService)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", healthHandler)
 	mux.HandleFunc("/api/transaction", txHandler.HandleTransaction)
+	mux.HandleFunc("/api/card/balance/{cardNumber}", cardHandler.HandleBalance)
+	mux.HandleFunc("/api/card/balance/", cardHandler.HandleBalance)
+	mux.HandleFunc("/api/card/transactions/{cardNumber}", cardHandler.HandleTransactionHistory)
+	mux.HandleFunc("/api/card/transactions/", cardHandler.HandleTransactionHistory)
 
 	srv := &http.Server{
 		Addr:              ":8080",

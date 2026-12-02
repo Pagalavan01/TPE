@@ -32,6 +32,7 @@ const (
 )
 
 var (
+	errMissingFields          = errors.New("missing required fields")
 	errCardBlocked            = errors.New("card is blocked")
 	errInvalidPIN             = errors.New("invalid PIN")
 	errInvalidTransactionType = errors.New("invalid transaction type")
@@ -40,9 +41,15 @@ var (
 	errBalanceOverflow        = errors.New("balance overflow")
 )
 
-// CardStore defines the atomic storage contract required by TransactionService.
+// CardStore defines the storage contract required by TransactionService.
 type CardStore interface {
+	GetCard(cardNumber string) (models.Card, error)
 	UpdateCardAtomic(cardNumber string, fn func(card models.Card) (models.Card, error)) (models.Card, error)
+	UpdateCardWithTransaction(
+		cardNumber string,
+		fn func(card models.Card, exists bool) (updatedCard models.Card, tx models.Transaction, applyCardUpdate bool, err error),
+	) (models.Card, models.Transaction, error)
+	GetTransactionsByCard(cardNumber string) ([]models.Transaction, error)
 }
 
 // TransactionRequest represents an authorization request to withdraw or top up funds.
@@ -71,50 +78,48 @@ func NewTransactionService(store CardStore) *TransactionService {
 	return &TransactionService{store: store}
 }
 
-// ProcessTransaction validates and executes a withdrawal or top-up atomically.
+// ProcessTransaction validates, executes, and atomically logs a withdrawal or top-up.
 func (s *TransactionService) ProcessTransaction(req TransactionRequest) TransactionResponse {
 	if s == nil || s.store == nil {
 		return failedResponse(RespCodeInternalError, "Internal server error")
 	}
 
-	if strings.TrimSpace(req.CardNumber) == "" || req.PIN == "" || strings.TrimSpace(req.Type) == "" {
+	if strings.TrimSpace(req.CardNumber) == "" {
 		return failedResponse(RespCodeMissingFields, "Missing required fields")
 	}
 
-	updated, err := s.store.UpdateCardAtomic(req.CardNumber, func(card models.Card) (models.Card, error) {
-		if card.Status != models.CardStatusActive {
-			return models.Card{}, errCardBlocked
-		}
-		if !utils.VerifyPIN(req.PIN, card.PINHash) {
-			return models.Card{}, errInvalidPIN
-		}
+	txnID, err := utils.GenerateTransactionID()
+	if err != nil {
+		return failedResponse(RespCodeInternalError, "Internal server error")
+	}
 
-		if req.Type != models.TransactionTypeWithdraw && req.Type != models.TransactionTypeTopup {
-			return models.Card{}, errInvalidTransactionType
-		}
-		if req.Amount <= 0 {
-			return models.Card{}, errInvalidAmount
-		}
+	timestamp, err := utils.NowIST()
+	if err != nil {
+		return failedResponse(RespCodeInternalError, "Internal server error")
+	}
 
-		switch req.Type {
-		case models.TransactionTypeWithdraw:
-			if card.Balance < req.Amount {
-				return models.Card{}, errInsufficientBalance
+	updated, _, err := s.store.UpdateCardWithTransaction(
+		req.CardNumber,
+		func(card models.Card, exists bool) (models.Card, models.Transaction, bool, error) {
+			tx := models.Transaction{
+				TransactionID: txnID,
+				CardNumber:    req.CardNumber,
+				Type:          req.Type,
+				Amount:        req.Amount,
+				Status:        models.TransactionStatusFailed,
+				Timestamp:     timestamp,
 			}
-			card.Balance -= req.Amount
-			return card, nil
 
-		case models.TransactionTypeTopup:
-			if card.Balance > 0 && req.Amount > math.MaxInt64-card.Balance {
-				return models.Card{}, errBalanceOverflow
+			updatedCard, txErr := validateAndApplyTransaction(card, exists, req)
+			if txErr != nil {
+				tx.FailureReason = mapErrorToResponse(txErr).Message
+				return models.Card{}, tx, false, txErr
 			}
-			card.Balance += req.Amount
-			return card, nil
 
-		default:
-			return models.Card{}, errInvalidTransactionType
-		}
-	})
+			tx.Status = models.TransactionStatusSuccess
+			return updatedCard, tx, true, nil
+		},
+	)
 
 	if err != nil {
 		return mapErrorToResponse(err)
@@ -128,8 +133,50 @@ func (s *TransactionService) ProcessTransaction(req TransactionRequest) Transact
 	}
 }
 
+func validateAndApplyTransaction(card models.Card, exists bool, req TransactionRequest) (models.Card, error) {
+	if req.PIN == "" || strings.TrimSpace(req.Type) == "" {
+		return models.Card{}, errMissingFields
+	}
+	if !exists {
+		return models.Card{}, storage.ErrCardNotFound
+	}
+	if card.Status != models.CardStatusActive {
+		return models.Card{}, errCardBlocked
+	}
+	if !utils.VerifyPIN(req.PIN, card.PINHash) {
+		return models.Card{}, errInvalidPIN
+	}
+	if req.Type != models.TransactionTypeWithdraw && req.Type != models.TransactionTypeTopup {
+		return models.Card{}, errInvalidTransactionType
+	}
+	if req.Amount <= 0 {
+		return models.Card{}, errInvalidAmount
+	}
+
+	switch req.Type {
+	case models.TransactionTypeWithdraw:
+		if card.Balance < req.Amount {
+			return models.Card{}, errInsufficientBalance
+		}
+		card.Balance -= req.Amount
+		return card, nil
+
+	case models.TransactionTypeTopup:
+		if card.Balance > 0 && req.Amount > math.MaxInt64-card.Balance {
+			return models.Card{}, errBalanceOverflow
+		}
+		card.Balance += req.Amount
+		return card, nil
+
+	default:
+		return models.Card{}, errInvalidTransactionType
+	}
+}
+
 func mapErrorToResponse(err error) TransactionResponse {
 	switch {
+	case errors.Is(err, errMissingFields):
+		return failedResponse(RespCodeMissingFields, "Missing required fields")
 	case errors.Is(err, storage.ErrCardNotFound):
 		return failedResponse(RespCodeInvalidCard, "Invalid card")
 	case errors.Is(err, errCardBlocked):

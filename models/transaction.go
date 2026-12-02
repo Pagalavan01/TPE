@@ -22,4 +22,5 @@ type Transaction struct {
 	Amount        int64     `json:"amount"`
 	Status        string    `json:"status"`
 	Timestamp     time.Time `json:"timestamp"`
+	FailureReason string    `json:"failureReason,omitempty"`
 }

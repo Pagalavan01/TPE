@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"transaction-processing-engine/models"
 	"transaction-processing-engine/utils"
@@ -214,5 +215,75 @@ func TestMemoryStoreUpdateCardAtomicRollback(t *testing.T) {
 	}
 	if card.Balance != 1000 {
 		t.Fatalf("balance = %d, want 1000 after aborted atomic update", card.Balance)
+	}
+}
+
+func TestMemoryStoreTransactionsHistoryAndImmutability(t *testing.T) {
+	store := NewMemoryStore()
+	if err := SeedSampleCards(store); err != nil {
+		t.Fatalf("SeedSampleCards failed: %v", err)
+	}
+
+	// Valid card with no transactions returns empty slice, not error.
+	empty, err := store.GetTransactionsByCard("4123456789012345")
+	if err != nil {
+		t.Fatalf("GetTransactionsByCard failed: %v", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", empty)
+	}
+
+	// Nonexistent card returns ErrCardNotFound.
+	if _, err := store.GetTransactionsByCard("9999999999999999"); !errors.Is(err, ErrCardNotFound) {
+		t.Fatalf("expected ErrCardNotFound, got %v", err)
+	}
+
+	loc, err := utils.LoadISTLocation()
+	if err != nil {
+		t.Fatalf("LoadISTLocation failed: %v", err)
+	}
+	t1 := time.Date(2026, 12, 2, 11, 0, 0, 0, loc)
+	t2 := t1.Add(time.Minute)
+
+	tx1 := models.Transaction{
+		TransactionID: "TXN-1111",
+		CardNumber:    "4123456789012345",
+		Type:          models.TransactionTypeWithdraw,
+		Amount:        100,
+		Status:        models.TransactionStatusSuccess,
+		Timestamp:     t1,
+	}
+	tx2 := models.Transaction{
+		TransactionID: "TXN-2222",
+		CardNumber:    "4123456789012345",
+		Type:          models.TransactionTypeTopup,
+		Amount:        200,
+		Status:        models.TransactionStatusSuccess,
+		Timestamp:     t2,
+	}
+
+	if err := store.AddTransaction(tx1); err != nil {
+		t.Fatalf("AddTransaction tx1 failed: %v", err)
+	}
+	if err := store.AddTransaction(tx2); err != nil {
+		t.Fatalf("AddTransaction tx2 failed: %v", err)
+	}
+
+	history, err := store.GetTransactionsByCard("4123456789012345")
+	if err != nil {
+		t.Fatalf("GetTransactionsByCard failed: %v", err)
+	}
+	if len(history) != 2 || history[0].TransactionID != "TXN-2222" || history[1].TransactionID != "TXN-1111" {
+		t.Fatalf("expected newest-first [TXN-2222, TXN-1111], got %+v", history)
+	}
+
+	// Mutating returned slice must not mutate store state.
+	history[0].Amount = 999999
+	fresh, err := store.GetTransactionsByCard("4123456789012345")
+	if err != nil {
+		t.Fatalf("GetTransactionsByCard failed: %v", err)
+	}
+	if fresh[0].Amount != 200 {
+		t.Fatalf("mutating returned history slice modified store: got %d", fresh[0].Amount)
 	}
 }

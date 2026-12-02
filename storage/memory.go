@@ -2,6 +2,7 @@ package storage
 
 import (
 	"errors"
+	"sort"
 	"sync"
 
 	"transaction-processing-engine/models"
@@ -14,19 +15,23 @@ var (
 	ErrCardAlreadyExists = errors.New("card already exists")
 	// ErrInvalidCardNumber is returned when a card has an empty card number.
 	ErrInvalidCardNumber = errors.New("card number cannot be empty")
+	// ErrInvalidTransactionID is returned when a transaction has an empty transaction ID.
+	ErrInvalidTransactionID = errors.New("transaction ID cannot be empty")
 )
 
-// MemoryStore provides thread-safe in-memory storage for payment cards.
-// All values are stored and returned by value so callers cannot mutate internal map state.
+// MemoryStore provides thread-safe in-memory storage for payment cards and transaction history.
+// All values are stored and returned by value so callers cannot mutate internal map or slice state.
 type MemoryStore struct {
-	mu    sync.RWMutex
-	cards map[string]models.Card
+	mu           sync.RWMutex
+	cards        map[string]models.Card
+	transactions map[string][]models.Transaction
 }
 
 // NewMemoryStore initializes an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		cards: make(map[string]models.Card),
+		cards:        make(map[string]models.Card),
+		transactions: make(map[string][]models.Transaction),
 	}
 }
 
@@ -115,4 +120,75 @@ func (s *MemoryStore) GetAllCards() []models.Card {
 	}
 
 	return cards
+}
+
+// UpdateCardWithTransaction atomically executes fn under the store's write lock,
+// optionally updates the card record on success, and appends any generated transaction record.
+func (s *MemoryStore) UpdateCardWithTransaction(
+	cardNumber string,
+	fn func(card models.Card, exists bool) (updatedCard models.Card, tx models.Transaction, applyCardUpdate bool, err error),
+) (models.Card, models.Transaction, error) {
+	if cardNumber == "" {
+		return models.Card{}, models.Transaction{}, ErrInvalidCardNumber
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	card, exists := s.cards[cardNumber]
+	updatedCard, tx, applyCardUpdate, err := fn(card, exists)
+
+	if tx.TransactionID != "" {
+		s.transactions[cardNumber] = append(s.transactions[cardNumber], tx)
+	}
+
+	if applyCardUpdate && exists && err == nil {
+		updatedCard.CardNumber = cardNumber
+		s.cards[cardNumber] = updatedCard
+	}
+
+	return updatedCard, tx, err
+}
+
+// AddTransaction appends a transaction record for the given card number.
+func (s *MemoryStore) AddTransaction(tx models.Transaction) error {
+	if tx.TransactionID == "" {
+		return ErrInvalidTransactionID
+	}
+	if tx.CardNumber == "" {
+		return ErrInvalidCardNumber
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.transactions[tx.CardNumber] = append(s.transactions[tx.CardNumber], tx)
+	return nil
+}
+
+// GetTransactionsByCard returns a copy of all transactions for cardNumber in reverse
+// chronological order (newest first), or ErrCardNotFound if the card does not exist.
+func (s *MemoryStore) GetTransactionsByCard(cardNumber string) ([]models.Transaction, error) {
+	if cardNumber == "" {
+		return nil, ErrInvalidCardNumber
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if _, exists := s.cards[cardNumber]; !exists {
+		return nil, ErrCardNotFound
+	}
+
+	src := s.transactions[cardNumber]
+	history := make([]models.Transaction, 0, len(src))
+	for i := len(src) - 1; i >= 0; i-- {
+		history = append(history, src[i])
+	}
+
+	sort.SliceStable(history, func(i, j int) bool {
+		return history[i].Timestamp.After(history[j].Timestamp)
+	})
+
+	return history, nil
 }
