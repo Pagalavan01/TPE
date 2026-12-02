@@ -1,97 +1,75 @@
 # Transaction Processing Engine
 
-A Go backend service that simulates a simplified payment switch authorization engine.
+A Go backend service that simulates a simplified payment switch authorization engine with thread-safe in-memory storage, SHA-256 PIN verification, atomic balance updates, and IST transaction logging.
 
-> **Current Scope:**
-> - **Phase 1:** Go module initialization, HTTP server, and `GET /health` endpoint.
-> - **Phase 2:** Card and transaction data models, thread-safe in-memory card storage with sample seeding, and SHA-256 PIN hashing utilities.
+## Implemented Features
+
+- **HTTP Health Check (`GET /health`):** Service readiness endpoint returning JSON status.
+- **Transaction Authorization (`POST /api/transaction`):** Supports `withdraw` and `topup` operations with card existence, `ACTIVE`/`BLOCKED` status, constant-time SHA-256 PIN verification, positive `int64` amount checks, balance sufficiency, and `int64` overflow protection.
+- **Atomic Balance & Logging Consistency:** Uses a single `sync.RWMutex`-guarded `MemoryStore` so balance updates and transaction history writes execute atomically under concurrent load.
+- **Transaction Logging & IST Timestamps:** Generates unique `TXN-*` IDs using `crypto/rand` and records both `SUCCESS` and `FAILED` transactions (with `failureReason` for failed attempts) in `Asia/Kolkata` (`+05:30`) RFC3339 format.
+- **Balance Inquiry (`GET /api/card/balance/{cardNumber}`):** Returns current card balance in `INR` without exposing `PINHash` or cardholder details.
+- **Transaction History (`GET /api/card/transactions/{cardNumber}`):** Returns all logged transactions for a card in reverse chronological order (newest first).
+
+## Technology Stack
+
+- **Language:** Go (`go 1.27.4`)
+- **HTTP Server & Routing:** Go standard library (`net/http`)
+- **JSON Serialization:** Go standard library (`encoding/json`)
+- **Security & IDs:** Go standard library (`crypto/sha256`, `crypto/subtle`, `crypto/rand`)
+- **Storage:** In-memory Go maps protected by `sync.RWMutex` (no external database)
+- **Dependencies:** Zero third-party libraries
 
 ## Prerequisites
 
-- [Go](https://go.dev/dl/) (built and tested with Go `1.27.4`)
-- `curl` (or any HTTP client) for testing endpoints
+- [Go](https://go.dev/dl/) `1.27.4` or later (required by [go.mod](./go.mod))
+- `curl` or [Postman](https://www.postman.com/) for manual API testing
 
-## Verify Go Installation
-
-Confirm Go is installed and available on your `PATH`:
+Verify Go is installed:
 
 ```bash
 go version
 ```
 
-Expected output (version may vary):
+## Installation and Setup
 
-```text
-go version go1.27.4 windows/amd64
-```
+1. Clone the repository and navigate to the project root:
 
-## Project Structure
+   ```bash
+   git clone https://github.com/Pagalavan01/TPE.git
+   cd TPE
+   ```
 
-```text
-transaction-processing-engine/
-├── main.go
-├── main_test.go
-├── go.mod
-├── README.md
-├── Structure.md
-├── models/
-│   ├── card.go
-│   └── transaction.go
-├── storage/
-│   ├── memory.go
-│   ├── memory_test.go
-│   └── seed.go
-└── utils/
-    ├── security.go
-    └── security_test.go
-```
-
-## Running the Application
-
-1. Build the project:
+2. Build all packages:
 
    ```bash
    go build ./...
    ```
 
-2. Run static analysis:
+## Running the Application
 
-   ```bash
-   go vet ./...
-   ```
+Start the HTTP server (listens on port `8080` and seeds two sample cards into memory):
 
-3. Run unit tests:
-
-   ```bash
-   go test -v ./...
-   ```
-
-4. Start the HTTP server:
-
-   ```bash
-   go run .
-   ```
-
-The server listens on port `8080`.
-
-## API Endpoints
-
-### Health Check
-
-- **Endpoint:** `GET /health`
-- **Success Response:** `200 OK` (`Content-Type: application/json`)
-
-```json
-{
-  "status": "OK",
-  "message": "Transaction Processing Engine is running"
-}
+```bash
+go run .
 ```
 
-- **Invalid Method Response:** `405 Method Not Allowed` (with `Allow: GET`)
-
-#### Example Request
+Quick health check:
 
 ```bash
 curl -i http://localhost:8080/health
 ```
+
+## Running Tests & Static Analysis
+
+```bash
+go vet ./...
+go test -v ./...
+```
+
+## Documentation
+
+- [Architecture](./Docs/ARCHITECTURE.md) — Package layout, request flow, concurrency, security, and IST timestamp design
+- [API Documentation](./Docs/API_DOCUMENTATION.md) — Endpoint specifications, response codes, seeded test cards, and `curl` examples
+- [Testing Guide](./Docs/TESTING.md) — Test suite coverage, Postman setup, concurrency checks, and expected outcomes
+- [Postman Collection](./Docs/TPE.postman_collection.json) — Importable Postman v2.1 collection for all endpoints
